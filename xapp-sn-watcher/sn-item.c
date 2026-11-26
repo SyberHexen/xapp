@@ -1175,7 +1175,7 @@ assign_sortable_name (SnItem         *item,
 static void
 initialize_item (SnItem *item)
 {
-    gchar *json;
+    gchar *json, *escaped;
 
     g_signal_connect (item->sn_item_proxy,
                       "g-signal",
@@ -1184,9 +1184,15 @@ initialize_item (SnItem *item)
 
     item->status_icon = xapp_status_icon_new ();
 
-    json = g_strdup_printf ("{ \"highlight-both-menus\": %s }", item->is_ai ? "true" : "false");
+    /* The item's bus name tells the applet which program the icon belongs
+     * to, since the icon's name may come from a changing title. */
+    escaped = g_strescape (g_dbus_proxy_get_name (G_DBUS_PROXY (item->sn_item_proxy)), NULL);
+    json = g_strdup_printf ("{ \"highlight-both-menus\": %s, \"sn-bus-name\": \"%s\" }",
+                            item->is_ai ? "true" : "false",
+                            escaped);
     xapp_status_icon_set_metadata (item->status_icon, json);
     g_free (json);
+    g_free (escaped);
 
     g_signal_connect (item->status_icon, "activate", G_CALLBACK (xapp_icon_activated), item);
     g_signal_connect (item->status_icon, "button-press-event", G_CALLBACK (xapp_icon_button_press), item);
