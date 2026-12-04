@@ -49,3 +49,25 @@ watcher = executable('xapp-sn-watcher',
   install_dir: sn_watcher_dir,
   install: true
 )
+## XEmbed tray icons as StatusNotifier items (Wayland sessions)
+xembed_proxy_autostart_file = configure_file(
+  input : 'xapp-xembed-sni-proxy.desktop.in',
+  output: 'xapp-xembed-sni-proxy.desktop',
+  configuration: conf,
+  install_dir: join_paths(get_option('sysconfdir'), 'xdg', 'autostart'),
+  install: true
+)
+
+xembed_proxy = executable('xapp-xembed-sni-proxy',
+  'xapp-xembed-sni-proxy.c',
+  dependencies: [
+    dependency('gio-unix-2.0'),
+    dependency('x11'),
+    dependency('xcomposite'),
+    dependency('xdamage'),
+    dependency('xtst'),
+    dependency('xrandr'),
+  ],
+  install_dir: sn_watcher_dir,
+  install: true
+)
