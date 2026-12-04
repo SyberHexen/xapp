@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=xapp-xembed-sni-proxy
+Comment=Shows X11 (XEmbed) tray icons as StatusNotifier items in Wayland sessions
+
+Exec=@launch_folder@/xapp-xembed-sni-proxy
+
+X-GNOME-Autostart-Phase=Panel
