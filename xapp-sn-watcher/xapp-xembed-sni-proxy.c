@@ -85,6 +85,9 @@ typedef struct
 
     guint id;
     gchar *path;
+    /* A connection of its own: the watcher drops an item when its bus name
+     * goes away, so closing it takes the icon off the panel. */
+    GDBusConnection *bus;
     guint registration_id;
 
     gchar *sni_id;
@@ -356,7 +359,7 @@ emit_item_signal (TrayIcon    *icon,
     if (icon->registration_id == 0)
         return;
 
-    g_dbus_connection_emit_signal (proxy.bus, NULL, icon->path, ITEM_INTERFACE,
+    g_dbus_connection_emit_signal (icon->bus, NULL, icon->path, ITEM_INTERFACE,
                                    signal, NULL, NULL);
 }
 
@@ -754,7 +757,7 @@ register_with_watcher (TrayIcon *icon)
     if (!proxy.watcher_present || icon->registration_id == 0)
         return;
 
-    g_dbus_connection_call (proxy.bus, WATCHER_NAME, WATCHER_PATH, WATCHER_INTERFACE,
+    g_dbus_connection_call (icon->bus, WATCHER_NAME, WATCHER_PATH, WATCHER_INTERFACE,
                             "RegisterStatusNotifierItem",
                             g_variant_new ("(s)", icon->path),
                             NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
@@ -767,7 +770,12 @@ tray_icon_free (TrayIcon *icon)
     g_clear_handle_id (&icon->park_id, g_source_remove);
 
     if (icon->registration_id)
-        g_dbus_connection_unregister_object (proxy.bus, icon->registration_id);
+        g_dbus_connection_unregister_object (icon->bus, icon->registration_id);
+    if (icon->bus)
+    {
+        g_dbus_connection_close_sync (icon->bus, NULL, NULL);
+        g_object_unref (icon->bus);
+    }
 
     trap_errors ();
     if (icon->damage)
@@ -780,6 +788,20 @@ tray_icon_free (TrayIcon *icon)
     g_free (icon->title);
     g_free (icon->path);
     g_free (icon);
+}
+
+static GDBusConnection *
+new_bus_connection (GError **error)
+{
+    g_autofree gchar *address = g_dbus_address_get_for_bus_sync (G_BUS_TYPE_SESSION, NULL, error);
+
+    if (address == NULL)
+        return NULL;
+
+    return g_dbus_connection_new_for_address_sync (address,
+                                                   G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
+                                                   G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
+                                                   NULL, NULL, error);
 }
 
 static void
@@ -869,7 +891,17 @@ dock_icon (Window window)
 
     read_names (icon);
 
-    icon->registration_id = g_dbus_connection_register_object (proxy.bus, icon->path,
+    icon->bus = new_bus_connection (&error);
+    if (icon->bus == NULL)
+    {
+        g_warning ("Could not connect tray icon '%s' to the session bus: %s",
+                   icon->sni_id, error->message);
+        g_clear_error (&error);
+        tray_icon_free (icon);
+        return;
+    }
+
+    icon->registration_id = g_dbus_connection_register_object (icon->bus, icon->path,
                                                                proxy.node_info->interfaces[0],
                                                                &item_vtable, icon, NULL,
                                                                &error);
@@ -896,7 +928,7 @@ undock_icon (Window window)
 
     g_debug ("Tray icon 0x%lx ('%s') went away", window, icon->sni_id);
 
-    /* The watcher drops the item once its object is gone. */
+    /* Closing the icon's connection makes the watcher drop the item. */
     g_hash_table_remove (proxy.icons, GUINT_TO_POINTER (window));
 }
 
